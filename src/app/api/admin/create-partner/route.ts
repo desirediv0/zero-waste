@@ -1,0 +1,172 @@
+
+import { NextRequest, NextResponse } from "next/server";
+import { createClient } from "@supabase/supabase-js";
+
+export const runtime = "nodejs";
+
+export async function POST(request: NextRequest) {
+  let createdUserId: string | null = null;
+  let supabaseAdmin: ReturnType<typeof createClient> | null = null;
+
+  try {
+    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+    if (!supabaseUrl || !serviceRoleKey) {
+      return NextResponse.json(
+        { error: "Supabase server configuration is missing." },
+        { status: 500 }
+      );
+    }
+
+    // Server-side Supabase client.
+    supabaseAdmin = createClient(supabaseUrl, serviceRoleKey, {
+      auth: {
+        autoRefreshToken: false,
+        persistSession: false,
+      },
+    });
+
+    // Verify admin session.
+    const authorization = request.headers.get("authorization");
+
+    if (!authorization?.startsWith("Bearer ")) {
+      return NextResponse.json(
+        { error: "Please log in again." },
+        { status: 401 }
+      );
+    }
+
+    const accessToken = authorization.slice(7);
+
+    const {
+      data: { user },
+      error: userError,
+    } = await supabaseAdmin.auth.getUser(accessToken);
+
+    if (userError || !user) {
+      return NextResponse.json(
+        { error: "Invalid admin session." },
+        { status: 401 }
+      );
+    }
+
+    // Confirm the user is an authorised admin.
+    const { data: admin, error: adminError } = await supabaseAdmin
+      .from("admin_users")
+      .select("user_id")
+      .eq("user_id", user.id)
+      .maybeSingle();
+
+    if (adminError) {
+      console.error("Admin lookup failed:", adminError);
+
+      return NextResponse.json(
+        { error: `Admin verification failed: ${adminError.message}` },
+        { status: 500 }
+      );
+    }
+
+    if (!admin) {
+      return NextResponse.json(
+        { error: "You are not authorised to create partners." },
+        { status: 403 }
+      );
+    }
+
+    // Read and validate partner details.
+    const body = await request.json();
+
+    const name = String(body.name || "").trim();
+    const email = String(body.email || "").trim().toLowerCase();
+    const password = String(body.password || "");
+    const phone = String(body.phone || "").trim();
+    const location = String(body.location || "").trim();
+
+    if (!name || !email || !password || !phone || !location) {
+      return NextResponse.json(
+        { error: "Please fill in all partner details." },
+        { status: 400 }
+      );
+    }
+
+    if (password.length < 8) {
+      return NextResponse.json(
+        { error: "Password must contain at least 8 characters." },
+        { status: 400 }
+      );
+    }
+
+    // Create partner's Supabase login account.
+    const { data: authData, error: authError } =
+      await supabaseAdmin.auth.admin.createUser({
+        email,
+        password,
+        email_confirm: true,
+      });
+
+    if (authError || !authData.user) {
+      return NextResponse.json(
+        {
+          error: authError?.message || "Could not create partner login.",
+        },
+        { status: 400 }
+      );
+    }
+
+    createdUserId = authData.user.id;
+
+    // Save partner details and link the Auth account.
+    const { error: partnerError } = await supabaseAdmin
+      .from("partners")
+      .insert({
+        name,
+        email,
+        phone,
+        location,
+        status: "active",
+        user_id: createdUserId,
+      });
+
+    if (partnerError) {
+      console.error("Partner database insert failed:", partnerError);
+
+      // Remove Auth account if partner record cannot be saved.
+      const { error: rollbackError } =
+        await supabaseAdmin.auth.admin.deleteUser(createdUserId);
+
+      if (rollbackError) {
+        console.error("Partner account rollback failed:", rollbackError);
+      } else {
+        createdUserId = null;
+      }
+
+      return NextResponse.json(
+        { error: `Could not save partner details: ${partnerError.message}` },
+        { status: 400 }
+      );
+    }
+
+    createdUserId = null;
+
+    return NextResponse.json(
+      {
+        success: true,
+        message: "Partner account created successfully.",
+      },
+      { status: 201 }
+    );
+
+  } catch (error) {
+    console.error("Create partner API error:", error);
+
+    if (createdUserId && supabaseAdmin) {
+      await supabaseAdmin.auth.admin.deleteUser(createdUserId);
+    }
+
+    return NextResponse.json(
+      { error: "Server error while creating partner account." },
+      { status: 500 }
+    );
+  }
+}
