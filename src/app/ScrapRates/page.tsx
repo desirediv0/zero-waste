@@ -408,7 +408,7 @@ export default function ScrapRatesPage() {
                 <div className="max-w-xl mx-auto">
                     <h2 className="text-3xl sm:text-4xl font-black text-white mb-3 leading-tight">
                         Ready to sell your scrap<br />
-                        at today's best rates?
+                        at today&apos;s best rates?
                     </h2>
 
                     <p className="text-gray-400 text-sm mb-8">
