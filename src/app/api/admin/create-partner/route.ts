@@ -1,14 +1,15 @@
 
 import { NextRequest, NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
 export const runtime = "nodejs";
 
 export async function POST(request: NextRequest) {
   let createdUserId: string | null = null;
-  let supabaseAdmin: ReturnType<typeof createClient> | null = null;
+  let supabaseAdmin: SupabaseClient | null = null;
 
   try {
+    // Supabase server configuration
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
     const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
 
@@ -19,7 +20,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Server-side Supabase client.
+    // Create server-side Supabase client
     supabaseAdmin = createClient(supabaseUrl, serviceRoleKey, {
       auth: {
         autoRefreshToken: false,
@@ -27,7 +28,7 @@ export async function POST(request: NextRequest) {
       },
     });
 
-    // Verify admin session.
+    // Verify admin session
     const authorization = request.headers.get("authorization");
 
     if (!authorization?.startsWith("Bearer ")) {
@@ -51,7 +52,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Confirm the user is an authorised admin.
+    // Check whether the logged-in user is an authorised admin
     const { data: admin, error: adminError } = await supabaseAdmin
       .from("admin_users")
       .select("user_id")
@@ -74,7 +75,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Read and validate partner details.
+    // Read partner details
     const body = await request.json();
 
     const name = String(body.name || "").trim();
@@ -97,7 +98,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Create partner's Supabase login account.
+    // Create partner login account in Supabase Auth
     const { data: authData, error: authError } =
       await supabaseAdmin.auth.admin.createUser({
         email,
@@ -114,9 +115,10 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // Store newly created Auth user ID
     createdUserId = authData.user.id;
 
-    // Save partner details and link the Auth account.
+    // Save partner details and link the Auth account
     const { error: partnerError } = await supabaseAdmin
       .from("partners")
       .insert({
@@ -131,7 +133,7 @@ export async function POST(request: NextRequest) {
     if (partnerError) {
       console.error("Partner database insert failed:", partnerError);
 
-      // Remove Auth account if partner record cannot be saved.
+      // Roll back Auth account if partner record cannot be saved
       const { error: rollbackError } =
         await supabaseAdmin.auth.admin.deleteUser(createdUserId);
 
@@ -142,11 +144,14 @@ export async function POST(request: NextRequest) {
       }
 
       return NextResponse.json(
-        { error: `Could not save partner details: ${partnerError.message}` },
+        {
+          error: `Could not save partner details: ${partnerError.message}`,
+        },
         { status: 400 }
       );
     }
 
+    // Partner created successfully
     createdUserId = null;
 
     return NextResponse.json(
@@ -156,12 +161,17 @@ export async function POST(request: NextRequest) {
       },
       { status: 201 }
     );
-
   } catch (error) {
     console.error("Create partner API error:", error);
 
+    // Clean up Auth account if an unexpected error occurs
     if (createdUserId && supabaseAdmin) {
-      await supabaseAdmin.auth.admin.deleteUser(createdUserId);
+      const { error: cleanupError } =
+        await supabaseAdmin.auth.admin.deleteUser(createdUserId);
+
+      if (cleanupError) {
+        console.error("Auth account cleanup failed:", cleanupError);
+      }
     }
 
     return NextResponse.json(
