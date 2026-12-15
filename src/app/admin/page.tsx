@@ -165,7 +165,7 @@ export default function AdminDashboard() {
             Dashboard
           </h1>
           <p className="mt-1 text-sm text-slate-500">
-            Welcome back! Here's your business overview.
+            Welcome back! Here&apos;s your business overview.
           </p>
         </div>
 
