@@ -1,4 +1,3 @@
-
 "use client";
 
 import { ReactNode } from "react";
@@ -14,19 +13,24 @@ export default function AdminLayout({
 }) {
   const pathname = usePathname();
 
+  const isAuthPage =
+    pathname === "/admin/login" ||
+    pathname === "/admin/reset-password";
+
   return (
     <AdminAuthGuard>
-      {pathname === "/admin/login" ||
-        pathname === "/admin/reset-password" ? (
+      {isAuthPage ? (
         <>{children}</>
       ) : (
         <div className="min-h-screen bg-gray-50">
           <Sidebar />
 
-          <div className="min-h-screen pl-64">
+          <div className="min-h-screen md:pl-64">
             <AdminHeader />
 
-            <main className="p-8">{children}</main>
+            <main className="w-full min-w-0 p-4 sm:p-6 lg:p-8">
+              {children}
+            </main>
           </div>
         </div>
       )}
